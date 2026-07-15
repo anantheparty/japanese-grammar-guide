@@ -1,0 +1,369 @@
+(() => {
+  'use strict';
+
+  const root = document.documentElement;
+  const body = document.body;
+  const searchInput = document.getElementById('siteSearch');
+  const searchPanel = document.getElementById('searchPanel');
+  const searchResults = document.getElementById('searchResults');
+  const searchCount = document.getElementById('searchCount');
+  const searchEmpty = document.getElementById('searchEmpty');
+  const progressBar = document.getElementById('progressBar');
+  const toTop = document.getElementById('toTop');
+  const currentSection = document.getElementById('currentSection');
+  const toast = document.getElementById('toast');
+  const menuButton = document.getElementById('menuButton');
+  const sidebarBackdrop = document.getElementById('sidebarBackdrop');
+  const speechStop = document.getElementById('speechStop');
+  const bookContent = document.querySelector('.book-content');
+  const index = Array.isArray(window.__GRAMMAR_SEARCH__) ? window.__GRAMMAR_SEARCH__ : [];
+  let toastTimer;
+
+  const showToast = (message, duration = 1600) => {
+    toast.textContent = message;
+    toast.classList.add('is-visible');
+    clearTimeout(toastTimer);
+    toastTimer = setTimeout(() => toast.classList.remove('is-visible'), duration);
+  };
+
+  const preferredTheme = () => {
+    const saved = localStorage.getItem('grammar-theme');
+    if (saved === 'light' || saved === 'dark') return saved;
+    return matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light';
+  };
+  root.dataset.theme = preferredTheme();
+
+  document.getElementById('themeButton').addEventListener('click', () => {
+    const next = root.dataset.theme === 'dark' ? 'light' : 'dark';
+    root.dataset.theme = next;
+    localStorage.setItem('grammar-theme', next);
+    showToast(next === 'dark' ? '已切换到深色主题' : '已切换到浅色主题');
+  });
+
+  let fontScale = Number(localStorage.getItem('grammar-font-scale') || '1');
+  if (!Number.isFinite(fontScale)) fontScale = 1;
+  const setFontScale = (value) => {
+    fontScale = Math.min(1.22, Math.max(.86, Number(value.toFixed(2))));
+    root.style.setProperty('--font-scale', String(fontScale));
+    localStorage.setItem('grammar-font-scale', String(fontScale));
+  };
+  setFontScale(fontScale);
+  document.getElementById('fontDown').addEventListener('click', () => setFontScale(fontScale - .06));
+  document.getElementById('fontUp').addEventListener('click', () => setFontScale(fontScale + .06));
+  document.getElementById('fontReset').addEventListener('click', () => setFontScale(1));
+
+  const normalize = (text) => text.toLocaleLowerCase().replace(/\s+/g, ' ').trim();
+  const escapeHtml = (text) => text.replace(/[&<>'"]/g, (char) => ({
+    '&': '&amp;', '<': '&lt;', '>': '&gt;', "'": '&#39;', '"': '&quot;'
+  })[char]);
+
+  const renderSearch = () => {
+    const query = normalize(searchInput.value);
+    if (!query) {
+      searchPanel.hidden = true;
+      searchResults.innerHTML = '';
+      return;
+    }
+    const tokens = query.split(' ').filter(Boolean);
+    const scored = index.map((item) => {
+      const title = normalize(item.title || '');
+      const text = normalize(item.text || '');
+      let score = 0;
+      for (const token of tokens) {
+        if (title === token) score += 14;
+        else if (title.includes(token)) score += 7;
+        if (text.includes(token)) score += 2;
+      }
+      if (String(item.id).startsWith('chapter-')) score += .2;
+      return { ...item, score };
+    }).filter((item) => item.score > 0)
+      .sort((a, b) => b.score - a.score || a.level - b.level)
+      .slice(0, 24);
+
+    searchPanel.hidden = false;
+    searchCount.textContent = scored.length ? `${scored.length} 项` : '';
+    searchEmpty.hidden = scored.length > 0;
+    searchResults.innerHTML = scored.map((item) => {
+      const snippet = (item.text || '').slice(0, 145);
+      return `<a class="search-result" href="#${escapeHtml(String(item.id))}"><strong>${escapeHtml(item.title)}</strong><p>${escapeHtml(snippet)}</p></a>`;
+    }).join('');
+  };
+  searchInput.addEventListener('input', renderSearch);
+  searchInput.addEventListener('focus', renderSearch);
+  searchResults.addEventListener('click', () => {
+    searchPanel.hidden = true;
+    searchInput.blur();
+    body.classList.remove('sidebar-open');
+  });
+
+  // Japanese click-to-speak -------------------------------------------------
+  // Kana is the reliable signal for Japanese in mixed Chinese/Japanese prose.
+  // Inline code is intentionally broader because isolated kanji grammar tokens
+  // may not contain kana at all.
+  const KANA_PATTERN = /[ぁ-ゖァ-ヺー\uFF66-\uFF9F]/u;
+  const JAPANESE_OR_CJK_PATTERN = /[\u3040-\u30ff\u3400-\u9fff々〆ヵヶ\uFF66-\uFF9F]/u;
+  const JAPANESE_RUN_PATTERN = /[\u3400-\u9fff々〆ヵヶぁ-ゖァ-ヺー\uFF66-\uFF9F]+/gu;
+  const speechSupported = 'speechSynthesis' in window && 'SpeechSynthesisUtterance' in window;
+  let japaneseVoices = [];
+  let currentSpeechButton = null;
+  let speechRun = 0;
+
+  const speechText = (text) => text.replace(/\s+/g, ' ').trim();
+  const speechLabel = (text) => {
+    const compact = speechText(text);
+    return compact.length > 56 ? `${compact.slice(0, 56)}…` : compact;
+  };
+
+  const createSpeechButton = (spokenText, className, visibleText = spokenText) => {
+    const button = document.createElement('button');
+    const compact = speechText(spokenText);
+    button.type = 'button';
+    button.className = `speakable ${className}`;
+    button.dataset.speech = compact;
+    button.setAttribute('aria-label', `播放日语：${speechLabel(compact)}`);
+    button.setAttribute('aria-pressed', 'false');
+    button.title = '点击播放日语发音';
+    button.lang = 'ja';
+    button.textContent = visibleText;
+    return button;
+  };
+
+  const decorateCodeExamples = () => {
+    bookContent.querySelectorAll('pre code').forEach((code) => {
+      const lines = code.textContent.replace(/\r\n?/g, '\n').split('\n');
+      const fragment = document.createDocumentFragment();
+      lines.forEach((line, lineIndex) => {
+        if (KANA_PATTERN.test(line)) {
+          fragment.append(createSpeechButton(line, 'speak-line', line));
+        } else {
+          fragment.append(document.createTextNode(line));
+        }
+        if (lineIndex < lines.length - 1) fragment.append(document.createTextNode('\n'));
+      });
+      code.replaceChildren(fragment);
+    });
+
+    bookContent.querySelectorAll('code:not(pre code)').forEach((code) => {
+      const text = speechText(code.textContent);
+      if (!text || !JAPANESE_OR_CJK_PATTERN.test(text) || code.closest('a, button')) return;
+      const button = createSpeechButton(text, 'speak-inline', '');
+      code.lang = 'ja';
+      code.replaceWith(button);
+      button.append(code);
+    });
+  };
+
+  const decorateJapaneseText = () => {
+    const walker = document.createTreeWalker(bookContent, NodeFilter.SHOW_TEXT, {
+      acceptNode: (node) => {
+        const parent = node.parentElement;
+        if (!parent || !KANA_PATTERN.test(node.nodeValue)) return NodeFilter.FILTER_REJECT;
+        if (!parent.closest('p, li, td, th, blockquote')) return NodeFilter.FILTER_REJECT;
+        if (parent.closest('code, pre, a, button, script, style, [data-no-speech]')) return NodeFilter.FILTER_REJECT;
+        return NodeFilter.FILTER_ACCEPT;
+      }
+    });
+    const textNodes = [];
+    while (walker.nextNode()) textNodes.push(walker.currentNode);
+
+    textNodes.forEach((node) => {
+      const source = node.nodeValue;
+      const matches = [...source.matchAll(JAPANESE_RUN_PATTERN)]
+        .filter((match) => KANA_PATTERN.test(match[0]));
+      if (!matches.length) return;
+
+      const fragment = document.createDocumentFragment();
+      let cursor = 0;
+      matches.forEach((match) => {
+        const start = match.index;
+        if (start > cursor) fragment.append(document.createTextNode(source.slice(cursor, start)));
+        fragment.append(createSpeechButton(match[0], 'speak-fragment'));
+        cursor = start + match[0].length;
+      });
+      if (cursor < source.length) fragment.append(document.createTextNode(source.slice(cursor)));
+      node.replaceWith(fragment);
+    });
+  };
+
+  const refreshJapaneseVoices = () => {
+    if (!speechSupported) return;
+    japaneseVoices = window.speechSynthesis.getVoices()
+      .filter((voice) => /^ja(?:-|_)/i.test(voice.lang));
+  };
+
+  const preferredJapaneseVoice = () => japaneseVoices.find((voice) =>
+    /^ja[-_]JP$/i.test(voice.lang) && voice.localService
+  ) || japaneseVoices.find((voice) => /^ja[-_]JP$/i.test(voice.lang))
+    || japaneseVoices.find((voice) => voice.localService)
+    || japaneseVoices[0];
+
+  const clearSpeakingState = () => {
+    if (currentSpeechButton) {
+      currentSpeechButton.classList.remove('is-speaking');
+      currentSpeechButton.setAttribute('aria-pressed', 'false');
+    }
+    currentSpeechButton = null;
+    body.classList.remove('is-speaking');
+    speechStop.hidden = true;
+  };
+
+  const stopSpeech = (announce = false) => {
+    speechRun += 1;
+    if (speechSupported) window.speechSynthesis.cancel();
+    const wasSpeaking = Boolean(currentSpeechButton);
+    clearSpeakingState();
+    if (announce && wasSpeaking) showToast('已停止日语朗读');
+  };
+
+  const speakJapanese = (text, button) => {
+    const compact = speechText(text);
+    if (!compact) return;
+    if (!speechSupported) {
+      showToast('当前浏览器不支持语音朗读，请尝试最新版 Safari、Chrome 或 Edge。', 3200);
+      return;
+    }
+
+    speechRun += 1;
+    const thisRun = speechRun;
+    window.speechSynthesis.cancel();
+    clearSpeakingState();
+
+    const utterance = new SpeechSynthesisUtterance(compact);
+    const voice = preferredJapaneseVoice();
+    utterance.lang = 'ja-JP';
+    utterance.rate = .9;
+    utterance.pitch = 1;
+    utterance.volume = 1;
+    if (voice) utterance.voice = voice;
+
+    currentSpeechButton = button;
+    button.classList.add('is-speaking');
+    button.setAttribute('aria-pressed', 'true');
+    body.classList.add('is-speaking');
+    speechStop.hidden = false;
+
+    utterance.onend = () => {
+      if (thisRun === speechRun) clearSpeakingState();
+    };
+    utterance.onerror = (event) => {
+      if (thisRun !== speechRun) return;
+      clearSpeakingState();
+      if (event.error !== 'canceled' && event.error !== 'interrupted') {
+        showToast('这次没有成功播放，请确认设备已安装日语语音。', 2800);
+      }
+    };
+
+    // Keep this inside the click task so mobile browsers retain user activation.
+    if (thisRun === speechRun) window.speechSynthesis.speak(utterance);
+  };
+
+  decorateCodeExamples();
+  decorateJapaneseText();
+
+  if (speechSupported) {
+    refreshJapaneseVoices();
+    window.speechSynthesis.addEventListener?.('voiceschanged', refreshJapaneseVoices);
+  } else {
+    body.classList.add('speech-unavailable');
+    speechStop.hidden = true;
+  }
+
+  bookContent.addEventListener('click', (event) => {
+    const button = event.target.closest('.speakable[data-speech]');
+    if (!button || !bookContent.contains(button)) return;
+    event.preventDefault();
+    event.stopPropagation();
+    speakJapanese(button.dataset.speech, button);
+  });
+  speechStop.addEventListener('click', () => stopSpeech(true));
+  addEventListener('pagehide', () => stopSpeech(false));
+
+  document.addEventListener('keydown', (event) => {
+    const tag = document.activeElement?.tagName;
+    if (event.key === '/' && tag !== 'INPUT' && tag !== 'TEXTAREA') {
+      event.preventDefault();
+      searchInput.focus();
+    }
+    if (event.key === 'Escape') {
+      stopSpeech(false);
+      searchPanel.hidden = true;
+      body.classList.remove('sidebar-open');
+      menuButton?.setAttribute('aria-expanded', 'false');
+      searchInput.blur();
+    }
+  });
+  document.addEventListener('click', (event) => {
+    if (!searchPanel.hidden && !searchPanel.contains(event.target) && !searchInput.closest('.search-box').contains(event.target)) {
+      searchPanel.hidden = true;
+    }
+  });
+
+  const updateProgress = () => {
+    const doc = document.documentElement;
+    const max = doc.scrollHeight - doc.clientHeight;
+    const percent = max > 0 ? (doc.scrollTop / max) * 100 : 0;
+    progressBar.style.width = `${Math.min(100, Math.max(0, percent))}%`;
+    toTop.classList.toggle('is-visible', doc.scrollTop > 900);
+  };
+  addEventListener('scroll', updateProgress, { passive: true });
+  addEventListener('resize', updateProgress);
+  updateProgress();
+  toTop.addEventListener('click', () => scrollTo({ top: 0, behavior: 'smooth' }));
+
+  const navLinks = [...document.querySelectorAll('.toc-link, .toc-part[href], .toc-home')];
+  const linkById = new Map(navLinks.map((link) => [link.getAttribute('href').slice(1), link]));
+  const headings = [...document.querySelectorAll('.book-content h1[id], .book-content h2[id]')];
+  const setActive = (id, title) => {
+    navLinks.forEach((link) => link.classList.remove('is-active'));
+    const link = linkById.get(id);
+    if (link) {
+      link.classList.add('is-active');
+      const sidebar = document.getElementById('sidebar');
+      const linkRect = link.getBoundingClientRect();
+      const sideRect = sidebar.getBoundingClientRect();
+      if (linkRect.top < sideRect.top || linkRect.bottom > sideRect.bottom) {
+        link.scrollIntoView({ block: 'nearest' });
+      }
+    }
+    currentSection.textContent = title;
+    currentSection.href = `#${id}`;
+  };
+  const observer = new IntersectionObserver((entries) => {
+    const visible = entries.filter((entry) => entry.isIntersecting)
+      .sort((a, b) => a.boundingClientRect.top - b.boundingClientRect.top);
+    if (visible[0]) {
+      const heading = visible[0].target;
+      const title = heading.textContent.replace(/#$/, '').trim();
+      setActive(heading.id, title);
+    }
+  }, { rootMargin: '-18% 0px -72% 0px', threshold: 0 });
+  headings.forEach((heading) => observer.observe(heading));
+
+  document.querySelectorAll('.anchor-copy').forEach((button) => {
+    button.addEventListener('click', async () => {
+      const id = button.dataset.anchor;
+      const url = `${location.origin}${location.pathname}#${id}`;
+      history.replaceState(null, '', `#${id}`);
+      try {
+        await navigator.clipboard.writeText(url);
+        showToast('本节链接已复制');
+      } catch {
+        showToast('地址栏已定位到本节');
+      }
+    });
+  });
+
+  const closeSidebar = () => {
+    body.classList.remove('sidebar-open');
+    menuButton?.setAttribute('aria-expanded', 'false');
+  };
+  menuButton?.addEventListener('click', () => {
+    const open = !body.classList.contains('sidebar-open');
+    body.classList.toggle('sidebar-open', open);
+    menuButton.setAttribute('aria-expanded', String(open));
+  });
+  sidebarBackdrop?.addEventListener('click', closeSidebar);
+  document.querySelector('.toc-nav')?.addEventListener('click', (event) => {
+    if (event.target.closest('a')) closeSidebar();
+  });
+})();
