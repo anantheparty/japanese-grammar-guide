@@ -5,6 +5,8 @@
 ## 功能
 
 - 30 章正文与 4 份附录，支持全文搜索、目录定位与阅读进度
+- 原文保持高信息密度；可开关的“初心者解读”另提供逐章导读、阅读顺序与最小例句
+- 正文核心术语可点开白话解释，并可在独立术语表中集中查找
 - 点击日语例句、行内语法形式和正文日语片段即可使用 `ja-JP` 语音朗读
 - 新的朗读会自动停止上一段；顶部停止键或 `Esc` 可随时终止
 - 明暗主题、字号偏好和完整手机端布局
@@ -20,9 +22,16 @@ python3 -m http.server 8000
 
 然后打开 `http://localhost:8000/`。
 
+提交前可运行零依赖静态检查：
+
+```sh
+node scripts/check-static.mjs
+```
+
 ## 项目结构
 
-- `index.html`、`styles.css`、`app.js`：GitHub Pages 直接发布的纯前端网站
+- `index.html`、`styles.css`、`app.js`：页面结构、样式与基础交互
+- `beginner-data.js`、`beginner.js`：初心者解读内容与渐进式解释界面
 - `book.md`：合并后的完整书稿
 - `manuscript/`：按主题拆分的 8 份可编辑源稿
 

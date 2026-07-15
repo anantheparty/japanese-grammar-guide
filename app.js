@@ -16,6 +16,8 @@
   const sidebarBackdrop = document.getElementById('sidebarBackdrop');
   const speechStop = document.getElementById('speechStop');
   const bookContent = document.querySelector('.book-content');
+  const glossaryDialog = document.getElementById('glossaryDialog');
+  const speechRoots = [bookContent, glossaryDialog].filter(Boolean);
   const index = Array.isArray(window.__GRAMMAR_SEARCH__) ? window.__GRAMMAR_SEARCH__ : [];
   let toastTimer;
 
@@ -128,8 +130,8 @@
     return button;
   };
 
-  const decorateCodeExamples = () => {
-    bookContent.querySelectorAll('pre code').forEach((code) => {
+  const decorateCodeExamples = (rootElement) => {
+    rootElement.querySelectorAll('pre code').forEach((code) => {
       const lines = code.textContent.replace(/\r\n?/g, '\n').split('\n');
       const fragment = document.createDocumentFragment();
       lines.forEach((line, lineIndex) => {
@@ -143,7 +145,7 @@
       code.replaceChildren(fragment);
     });
 
-    bookContent.querySelectorAll('code:not(pre code)').forEach((code) => {
+    rootElement.querySelectorAll('code:not(pre code)').forEach((code) => {
       const text = speechText(code.textContent);
       if (!text || !JAPANESE_OR_CJK_PATTERN.test(text) || code.closest('a, button')) return;
       const button = createSpeechButton(text, 'speak-inline', '');
@@ -153,8 +155,8 @@
     });
   };
 
-  const decorateJapaneseText = () => {
-    const walker = document.createTreeWalker(bookContent, NodeFilter.SHOW_TEXT, {
+  const decorateJapaneseText = (rootElement) => {
+    const walker = document.createTreeWalker(rootElement, NodeFilter.SHOW_TEXT, {
       acceptNode: (node) => {
         const parent = node.parentElement;
         if (!parent || !KANA_PATTERN.test(node.nodeValue)) return NodeFilter.FILTER_REJECT;
@@ -257,8 +259,16 @@
     if (thisRun === speechRun) window.speechSynthesis.speak(utterance);
   };
 
-  decorateCodeExamples();
-  decorateJapaneseText();
+  const decorateSpeechContent = (rootElement) => {
+    if (!(rootElement instanceof Element)) return;
+    decorateCodeExamples(rootElement);
+    decorateJapaneseText(rootElement);
+  };
+
+  speechRoots.forEach(decorateSpeechContent);
+  document.addEventListener('beginner:content-updated', (event) => {
+    decorateSpeechContent(event.detail?.root);
+  });
 
   if (speechSupported) {
     refreshJapaneseVoices();
@@ -268,9 +278,9 @@
     speechStop.hidden = true;
   }
 
-  bookContent.addEventListener('click', (event) => {
+  document.addEventListener('click', (event) => {
     const button = event.target.closest('.speakable[data-speech]');
-    if (!button || !bookContent.contains(button)) return;
+    if (!button || !speechRoots.some((rootElement) => rootElement.contains(button))) return;
     event.preventDefault();
     event.stopPropagation();
     speakJapanese(button.dataset.speech, button);
@@ -321,8 +331,12 @@
       const sidebar = document.getElementById('sidebar');
       const linkRect = link.getBoundingClientRect();
       const sideRect = sidebar.getBoundingClientRect();
-      if (linkRect.top < sideRect.top || linkRect.bottom > sideRect.bottom) {
-        link.scrollIntoView({ block: 'nearest' });
+      // Only move the directory itself. scrollIntoView() here can interrupt
+      // the page's smooth, long-distance jump to a hash target.
+      if (linkRect.top < sideRect.top) {
+        sidebar.scrollTop += linkRect.top - sideRect.top - 8;
+      } else if (linkRect.bottom > sideRect.bottom) {
+        sidebar.scrollTop += linkRect.bottom - sideRect.bottom + 8;
       }
     }
     currentSection.textContent = title;
@@ -363,7 +377,7 @@
     menuButton.setAttribute('aria-expanded', String(open));
   });
   sidebarBackdrop?.addEventListener('click', closeSidebar);
-  document.querySelector('.toc-nav')?.addEventListener('click', (event) => {
-    if (event.target.closest('a')) closeSidebar();
+  document.getElementById('sidebar')?.addEventListener('click', (event) => {
+    if (event.target.closest('a[href^="#"]')) closeSidebar();
   });
 })();
