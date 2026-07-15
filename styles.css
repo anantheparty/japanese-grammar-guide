@@ -277,6 +277,15 @@ h1:hover .anchor-copy, h2:hover .anchor-copy, h3:hover .anchor-copy, .anchor-cop
   border-radius: .3rem; background: transparent; text-align: left; white-space: pre;
 }
 .speak-line:hover { background: color-mix(in srgb, var(--accent) 22%, transparent); }
+.speak-code-part {
+  display: inline; padding: .02rem 0; border-radius: .24rem; background: transparent;
+  text-decoration-line: underline; text-decoration-style: dotted;
+  text-decoration-color: color-mix(in srgb, var(--accent) 72%, transparent); text-underline-offset: .18em;
+}
+.speak-code-part:hover, .speak-code-part:focus-visible {
+  color: var(--code-text); background: color-mix(in srgb, var(--accent) 24%, transparent);
+  text-decoration-style: solid;
+}
 .speakable.is-speaking { animation: speaking-pulse 1.15s ease-in-out infinite; }
 .speak-inline.is-speaking code, .speak-fragment.is-speaking {
   border-color: var(--accent); background: var(--accent-soft); color: var(--accent-ink);
@@ -284,6 +293,9 @@ h1:hover .anchor-copy, h2:hover .anchor-copy, h3:hover .anchor-copy, .anchor-cop
 .speak-line.is-speaking {
   background: color-mix(in srgb, var(--accent) 35%, transparent);
   box-shadow: inset 3px 0 var(--accent); color: var(--code-text);
+}
+.speak-code-part.is-speaking {
+  background: color-mix(in srgb, var(--accent) 35%, transparent); color: var(--code-text);
 }
 @keyframes speaking-pulse {
   0%, 100% { filter: brightness(1); }

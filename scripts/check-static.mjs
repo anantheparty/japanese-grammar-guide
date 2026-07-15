@@ -6,10 +6,13 @@ const html = read('index.html');
 const app = read('app.js');
 const styles = read('styles.css');
 const dataSource = read('beginner-data.js');
+const ttsSource = read('tts-rules.js');
 const sandbox = { window: {} };
 
 vm.runInNewContext(dataSource, sandbox, { filename: 'beginner-data.js' });
+vm.runInNewContext(ttsSource, sandbox, { filename: 'tts-rules.js' });
 const guide = sandbox.window.__BEGINNER_GUIDE__;
+const tts = sandbox.window.__JAPANESE_TTS__;
 
 const assert = (condition, message) => {
   if (!condition) throw new Error(message);
@@ -19,6 +22,7 @@ const hasTarget = (href) => typeof href === 'string'
   && html.includes(`id="${href.slice(1)}"`);
 
 assert(guide && typeof guide === 'object', 'beginner guide data is missing');
+assert(tts && typeof tts === 'object', 'TTS rules are missing');
 assert(Object.keys(guide.chapters || {}).length === 30, 'expected 30 chapter notes');
 assert(Object.keys(guide.glossary || {}).length >= 40, 'expected at least 40 glossary entries');
 assert(Array.isArray(guide.roadmap) && guide.roadmap.length === 8, 'expected 8 roadmap cards');
@@ -44,9 +48,99 @@ for (const card of guide.roadmap) {
 
 const dataScript = html.indexOf('<script src="beginner-data.js"></script>');
 const uiScript = html.indexOf('<script src="beginner.js"></script>');
+const ttsScript = html.indexOf('<script src="tts-rules.js"></script>');
 const appScript = html.indexOf('<script src="app.js"></script>');
-assert(dataScript !== -1 && dataScript < uiScript && uiScript < appScript, 'beginner scripts must load before app.js');
+assert(
+  dataScript !== -1 && dataScript < uiScript && uiScript < ttsScript && ttsScript < appScript,
+  'beginner and TTS scripts must load before app.js'
+);
 assert(!app.includes('.scrollIntoView('), 'directory tracking must not call scrollIntoView');
 assert(/\[hidden\]\s*\{\s*display:\s*none\s*!important;\s*\}/.test(styles), 'hidden elements need an author-level rule');
+assert(app.includes('ttsRules?.codeLineSpeechParts(line)'), 'app.js must use semantic code-line speech plans');
+assert(app.includes("rootElement.matches('[data-spoken]')"), 'authored speech must support the event root itself');
 
-console.log(`Static checks passed: ${Object.keys(guide.chapters).length} chapters, ${Object.keys(guide.glossary).length} terms, ${guide.roadmap.length} roadmap cards.`);
+const spokenParts = (line) => tts.codeLineSpeechParts(line)
+  .filter((part) => part.spoken)
+  .map((part) => part.spoken);
+const speechFixtures = new Map([
+  ['[V普通形] わけではない', ['わけではない']],
+  ['[Vない形] ざるを得ない', ['ざるをえない']],
+  ['[N] に基づいて', ['にもとづいて']],
+  ['書く → 書かない → 書かなかった', ['書く', '書かない', '書かなかった']],
+  ['東京に／へ行く。', ['とうきょうにいく', 'とうきょうへいく']],
+  ['A：どこで会った？', ['どこで会った？']],
+  ['*高いだ', ['高いだ']],
+  ['渡す：给予者が　接受者に　物を　渡す', ['わたす']],
+  ['読みませんでした 礼貌过去否定', ['読みませんでした']],
+  ['する   → して／した', ['する', 'して', 'した']],
+  ['借りた → 修饰 本', ['借りた', 'ほん']],
+  ['壊れる：物が 壊れる', ['壊れる。物が壊れる']],
+  ['壊す　：人が 物を 壊す', ['壊す。人が物を壊す']],
+  ['渡す　：人が 人に 物を 渡す', ['渡す。人が人に物を渡す']],
+  ['[[Ø 図書館で 借りた] 本] を', ['図書館で借りた本を']],
+  ['政府が 調査結果を 公表した', ['政府が調査結果を公表した']],
+  ['若者の読書時間が 減っている', ['若者の読書時間が減っている']],
+  ['読解力が 低下した', ['読解力が低下した']],
+  ['しか～ない       本しか読まない', ['しか、ない', 'ほんしかよまない']],
+  ['めったに～ない   めったに行かない', ['めったに、ない', 'めったにいかない']],
+  ['あまり～ない     あまり高くない', ['あまり、ない', 'あまりたかくない']],
+  ['決して～ない     決して忘れない', ['けっして、ない', 'けっしてわすれない']],
+  ['一度も～ない     一度も会わなかった', ['いちども、ない', 'いちどもあわなかった']],
+  ['[昨日買った] 本', ['昨日買った本']],
+  ['[駅で会った] 人', ['駅で会った人']],
+  ['太郎は [来なかった] らしい', ['太郎は来なかったらしい']],
+  ['[彼は来ない の] だ', ['彼は来ないのだ']],
+  ['誰が来た？　太郎が来た。', ['誰が来た？太郎が来た']],
+  ['前／後', ['まえ', 'あと']],
+  ['先生に／へ本を送る。', ['せんせいに、ほんをおくる', 'せんせいへ、ほんをおくる']]
+]);
+
+for (const [visible, expected] of speechFixtures) {
+  const plan = tts.codeLineSpeechParts(visible);
+  assert(plan.map((part) => part.text).join('') === visible, `TTS plan changed visible text: ${visible}`);
+  assert(JSON.stringify(spokenParts(visible)) === JSON.stringify(expected), `unexpected TTS plan: ${visible}`);
+}
+
+assert(tts.inlineSpeechText('と／ば／たら／なら') === 'と。ば。たら。なら', 'inline alternatives need spoken pauses');
+assert(tts.inlineSpeechText('～に基づいて') === 'にもとづいて', 'inline readings need authored pronunciation');
+assert(tts.inlineSpeechText('前／後') === 'まえ。あと', 'ambiguous standalone kanji need authored readings');
+assert(tts.inlineSpeechText('昨日') === 'きのう', 'standalone 昨日 needs an authored reading');
+assert(tts.canSpeakNatural('昨日買った本'), 'unambiguous Japanese prose should remain speakable');
+assert(!tts.canSpeakNatural('把て形和た形看成同一套声音变化'), 'mixed Chinese teaching prose must not be spoken as Japanese');
+
+const decodeCode = (source) => source
+  .replace(/<[^>]+>/g, '')
+  .replace(/&gt;/g, '>')
+  .replace(/&lt;/g, '<')
+  .replace(/&amp;/g, '&');
+const codeBlocks = [...html.matchAll(/<pre><code[^>]*>([\s\S]*?)<\/code><\/pre>/g)];
+let auditedSpeechParts = 0;
+
+for (const block of codeBlocks) {
+  const lines = decodeCode(block[1]).replace(/\r/g, '').split('\n');
+  for (const line of lines) {
+    if (!/[ぁ-ゖァ-ヺー\uFF66-\uFF9F]/u.test(line)) continue;
+    const plan = tts.codeLineSpeechParts(line);
+    assert(plan.map((part) => part.text).join('') === line, `TTS plan changed a code line: ${line}`);
+    const active = plan.filter((part) => part.spoken);
+    assert(active.length > 0, `Japanese code line has no speech plan: ${line}`);
+    for (const part of active) {
+      assert(!tts.forbiddenSpokenPattern.test(part.spoken), `speech payload contains teaching notation: ${part.spoken}`);
+      auditedSpeechParts += 1;
+    }
+  }
+}
+
+const htmlWithoutCodeBlocks = html.replace(/<pre><code[^>]*>[\s\S]*?<\/code><\/pre>/g, '');
+const inlineCodes = [...htmlWithoutCodeBlocks.matchAll(/<code([^>]*)>([\s\S]*?)<\/code>/g)];
+for (const inlineCode of inlineCodes) {
+  const visible = decodeCode(inlineCode[2]).trim();
+  const explicitJapanese = /\blang=["']ja["']/u.test(inlineCode[1]);
+  if (!tts.canSpeakInline(visible, explicitJapanese)) continue;
+  const spoken = tts.inlineSpeechText(visible);
+  assert(spoken, `Japanese inline code has no speech text: ${visible}`);
+  assert(!tts.forbiddenSpokenPattern.test(spoken), `inline speech contains teaching notation: ${spoken}`);
+  auditedSpeechParts += 1;
+}
+
+console.log(`Static checks passed: ${Object.keys(guide.chapters).length} chapters, ${Object.keys(guide.glossary).length} terms, ${guide.roadmap.length} roadmap cards, ${auditedSpeechParts} speech parts.`);

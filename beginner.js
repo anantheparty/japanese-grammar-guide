@@ -26,6 +26,7 @@
     const appendLabelledText = (parent, label, value, className = '') => {
       if (!value) return;
       const paragraph = element('p', className);
+      paragraph.dataset.noSpeech = 'true';
       paragraph.append(element('strong', '', label), document.createTextNode(String(value)));
       parent.append(paragraph);
     };
@@ -80,6 +81,7 @@
       if (!example) return;
       const row = element('div', className);
       const japanese = typeof example === 'string' ? example : example.japanese;
+      const spoken = typeof example === 'object' ? example.spoken : '';
       const translation = typeof example === 'object' ? example.translation : '';
       const point = typeof example === 'object' ? (example.point || example.note) : '';
 
@@ -87,8 +89,13 @@
         const line = element('p', 'beginner-example-line');
         const japaneseText = element('span', 'beginner-japanese', japanese);
         japaneseText.lang = 'ja';
+        if (spoken) japaneseText.dataset.spoken = spoken;
         line.append(japaneseText);
-        if (translation) line.append(element('span', 'beginner-translation', `　${translation}`));
+        if (translation) {
+          const translationText = element('span', 'beginner-translation', `　${translation}`);
+          translationText.dataset.noSpeech = 'true';
+          line.append(translationText);
+        }
         row.append(line);
       }
       if (point) {
@@ -117,7 +124,11 @@
         const section = element('section', 'beginner-steps');
         section.append(element('h2', 'beginner-subtitle', '读懂顺序'));
         const list = element('ol', 'beginner-step-list');
-        chapter.steps.forEach((step) => list.append(element('li', '', step)));
+        chapter.steps.forEach((step) => {
+          const item = element('li', '', step);
+          item.dataset.noSpeech = 'true';
+          list.append(item);
+        });
         section.append(list);
         body.append(section);
       }
@@ -154,7 +165,9 @@
       details.append(summary);
 
       const body = element('div', 'beginner-roadmap-body');
-      body.append(element('p', 'beginner-roadmap-intro', '原文保持不变。下面只补一层白话入口；先看懂每张卡在解决什么，再沿链接进入精确说明。'));
+      const intro = element('p', 'beginner-roadmap-intro', '原文保持不变。下面只补一层白话入口；先看懂每张卡在解决什么，再沿链接进入精确说明。');
+      intro.dataset.noSpeech = 'true';
+      body.append(intro);
       const grid = element('div', 'beginner-roadmap-grid');
 
       roadmap.forEach((item, itemIndex) => {
@@ -165,7 +178,11 @@
         link.href = typeof item.href === 'string' && item.href.startsWith('#') ? item.href : '#top';
         heading.append(link);
         card.append(heading);
-        if (item.plain) card.append(element('p', 'beginner-roadmap-plain', item.plain));
+        if (item.plain) {
+          const plain = element('p', 'beginner-roadmap-plain', item.plain);
+          plain.dataset.noSpeech = 'true';
+          card.append(plain);
+        }
         if (Array.isArray(item.links) && item.links.length) {
           const related = element('nav', 'beginner-roadmap-links');
           related.setAttribute('aria-label', `${item.label || '本项'}的相关章节`);

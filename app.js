@@ -19,6 +19,7 @@
   const glossaryDialog = document.getElementById('glossaryDialog');
   const speechRoots = [bookContent, glossaryDialog].filter(Boolean);
   const index = Array.isArray(window.__GRAMMAR_SEARCH__) ? window.__GRAMMAR_SEARCH__ : [];
+  const ttsRules = window.__JAPANESE_TTS__;
   let toastTimer;
 
   const showToast = (message, duration = 1600) => {
@@ -100,10 +101,9 @@
 
   // Japanese click-to-speak -------------------------------------------------
   // Kana is the reliable signal for Japanese in mixed Chinese/Japanese prose.
-  // Inline code is intentionally broader because isolated kanji grammar tokens
-  // may not contain kana at all.
+  // Code examples use a separate speech plan so visual teaching notation never
+  // becomes literal audio. Explicit readings live in tts-rules.js.
   const KANA_PATTERN = /[ぁ-ゖァ-ヺー\uFF66-\uFF9F]/u;
-  const JAPANESE_OR_CJK_PATTERN = /[\u3040-\u30ff\u3400-\u9fff々〆ヵヶ\uFF66-\uFF9F]/u;
   const JAPANESE_RUN_PATTERN = /[\u3400-\u9fff々〆ヵヶぁ-ゖァ-ヺー\uFF66-\uFF9F]+/gu;
   const speechSupported = 'speechSynthesis' in window && 'SpeechSynthesisUtterance' in window;
   let japaneseVoices = [];
@@ -118,7 +118,7 @@
 
   const createSpeechButton = (spokenText, className, visibleText = spokenText) => {
     const button = document.createElement('button');
-    const compact = speechText(spokenText);
+    const compact = ttsRules ? ttsRules.normalizeSpoken(spokenText) : speechText(spokenText);
     button.type = 'button';
     button.className = `speakable ${className}`;
     button.dataset.speech = compact;
@@ -132,14 +132,39 @@
 
   const decorateCodeExamples = (rootElement) => {
     rootElement.querySelectorAll('pre code').forEach((code) => {
+      if (code.dataset.speechDecorated !== undefined) return;
+      code.dataset.speechDecorated = '';
+      if (code.closest('[data-no-speech]')) return;
+
+      const authoredBlock = code.dataset.spoken;
+      if (authoredBlock) {
+        const spoken = ttsRules?.normalizeSpoken(authoredBlock) || '';
+        if (!spoken) return;
+        const visible = code.textContent;
+        code.replaceChildren(createSpeechButton(spoken, 'speak-line', visible));
+        return;
+      }
+
       const lines = code.textContent.replace(/\r\n?/g, '\n').split('\n');
       const fragment = document.createDocumentFragment();
       lines.forEach((line, lineIndex) => {
-        if (KANA_PATTERN.test(line)) {
-          fragment.append(createSpeechButton(line, 'speak-line', line));
-        } else {
-          fragment.append(document.createTextNode(line));
-        }
+        const parts = ttsRules?.codeLineSpeechParts(line) || [{ text: line, spoken: '' }];
+        const spokenParts = parts.filter((part) => part.spoken);
+        const wholeLine = spokenParts.length === 1
+          && parts.length === 1
+          && parts[0].text === line;
+
+        parts.forEach((part) => {
+          if (part.spoken) {
+            fragment.append(createSpeechButton(
+              part.spoken,
+              wholeLine ? 'speak-line' : 'speak-code-part',
+              part.text
+            ));
+          } else {
+            fragment.append(document.createTextNode(part.text));
+          }
+        });
         if (lineIndex < lines.length - 1) fragment.append(document.createTextNode('\n'));
       });
       code.replaceChildren(fragment);
@@ -147,11 +172,40 @@
 
     rootElement.querySelectorAll('code:not(pre code)').forEach((code) => {
       const text = speechText(code.textContent);
-      if (!text || !JAPANESE_OR_CJK_PATTERN.test(text) || code.closest('a, button')) return;
-      const button = createSpeechButton(text, 'speak-inline', '');
+      if (!text || code.closest('a, button, [data-no-speech]') || code.dataset.speechDecorated !== undefined) return;
+      const authored = code.dataset.spoken;
+      const explicitJapanese = code.lang === 'ja' || Boolean(authored);
+      if (!ttsRules?.canSpeakInline(text, explicitJapanese)) return;
+      const spoken = authored
+        ? ttsRules.normalizeSpoken(authored)
+        : ttsRules.inlineSpeechText(text);
+      if (!spoken) return;
+
+      code.dataset.speechDecorated = '';
+      const button = createSpeechButton(spoken, 'speak-inline', '');
       code.lang = 'ja';
       code.replaceWith(button);
       button.append(code);
+    });
+  };
+
+  const decorateAuthoredSpeech = (rootElement) => {
+    const authoredElements = [
+      ...(rootElement instanceof Element && rootElement.matches('[data-spoken]') ? [rootElement] : []),
+      ...rootElement.querySelectorAll('[data-spoken]')
+    ];
+    authoredElements.forEach((element) => {
+      if (
+        !element.dataset.spoken
+        || element.matches('code, pre')
+        || element.closest('a, button, script, style, [data-no-speech]')
+      ) return;
+
+      const spoken = ttsRules?.normalizeSpoken(element.dataset.spoken) || '';
+      if (!spoken) return;
+      const button = createSpeechButton(spoken, 'speak-fragment speak-authored', '');
+      element.replaceWith(button);
+      button.append(element);
     });
   };
 
@@ -171,7 +225,7 @@
     textNodes.forEach((node) => {
       const source = node.nodeValue;
       const matches = [...source.matchAll(JAPANESE_RUN_PATTERN)]
-        .filter((match) => KANA_PATTERN.test(match[0]));
+        .filter((match) => KANA_PATTERN.test(match[0]) && ttsRules?.canSpeakNatural(match[0]));
       if (!matches.length) return;
 
       const fragment = document.createDocumentFragment();
@@ -179,7 +233,7 @@
       matches.forEach((match) => {
         const start = match.index;
         if (start > cursor) fragment.append(document.createTextNode(source.slice(cursor, start)));
-        fragment.append(createSpeechButton(match[0], 'speak-fragment'));
+        fragment.append(createSpeechButton(match[0], 'speak-fragment', match[0]));
         cursor = start + match[0].length;
       });
       if (cursor < source.length) fragment.append(document.createTextNode(source.slice(cursor)));
@@ -260,8 +314,9 @@
   };
 
   const decorateSpeechContent = (rootElement) => {
-    if (!(rootElement instanceof Element)) return;
+    if (!(rootElement instanceof Element || rootElement instanceof DocumentFragment)) return;
     decorateCodeExamples(rootElement);
+    decorateAuthoredSpeech(rootElement);
     decorateJapaneseText(rootElement);
   };
 
