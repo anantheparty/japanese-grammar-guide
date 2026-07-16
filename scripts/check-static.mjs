@@ -58,6 +58,9 @@ assert(!app.includes('.scrollIntoView('), 'directory tracking must not call scro
 assert(/\[hidden\]\s*\{\s*display:\s*none\s*!important;\s*\}/.test(styles), 'hidden elements need an author-level rule');
 assert(app.includes('ttsRules?.codeLineSpeechParts(line)'), 'app.js must use semantic code-line speech plans');
 assert(app.includes("rootElement.matches('[data-spoken]')"), 'authored speech must support the event root itself');
+assert(!html.includes('原文保持不变。下面只补一层白话入口'), 'implementation copy must not appear in the learning UI');
+assert(html.includes('<span data-no-speech="true">“可能形前只能用が”</span>'), 'mixed Chinese quote needs an explicit no-speech boundary');
+assert(html.includes('<span data-no-speech="true">“て形用法”</span>'), 'mixed Chinese terminology needs an explicit no-speech boundary');
 
 const spokenParts = (line) => tts.codeLineSpeechParts(line)
   .filter((part) => part.spoken)

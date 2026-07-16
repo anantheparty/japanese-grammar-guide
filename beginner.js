@@ -113,7 +113,7 @@
       const summary = element('summary', 'beginner-note-summary');
       summary.append(
         element('span', 'beginner-note-kicker', '初心者解读'),
-        element('span', 'beginner-note-summary-text', '先用白话建立这一章的阅读路线')
+        element('span', 'beginner-note-summary-text', '这章讲什么、怎么读、先记住什么')
       );
       details.append(summary);
 
@@ -160,14 +160,11 @@
       const summary = element('summary', 'beginner-roadmap-summary');
       summary.append(
         element('span', 'beginner-note-kicker', '初心者拆解'),
-        element('span', 'beginner-note-summary-text', '把这份高密度清单逐项展开')
+        element('span', 'beginner-note-summary-text', '8 个核心概念：先看例子，再进入对应章节')
       );
       details.append(summary);
 
       const body = element('div', 'beginner-roadmap-body');
-      const intro = element('p', 'beginner-roadmap-intro', '原文保持不变。下面只补一层白话入口；先看懂每张卡在解决什么，再沿链接进入精确说明。');
-      intro.dataset.noSpeech = 'true';
-      body.append(intro);
       const grid = element('div', 'beginner-roadmap-grid');
 
       roadmap.forEach((item, itemIndex) => {
