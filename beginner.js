@@ -8,6 +8,7 @@
 
     const chapters = guide.chapters && typeof guide.chapters === 'object' ? guide.chapters : {};
     const sectionNotes = guide.sections && typeof guide.sections === 'object' ? guide.sections : {};
+    const sentenceAnalyses = Array.isArray(window.__SENTENCE_ANALYSES__) ? window.__SENTENCE_ANALYSES__ : [];
     const glossary = guide.glossary && typeof guide.glossary === 'object' ? guide.glossary : {};
     const roadmap = Array.isArray(guide.roadmap) ? guide.roadmap : [];
     const beginnerToggle = document.getElementById('beginnerToggle');
@@ -114,6 +115,98 @@
       node.lang = 'ja';
       if (example?.spoken) node.dataset.spoken = example.spoken;
       return node;
+    };
+
+    const sentenceJapaneseSpan = (text, spoken, className = '') => {
+      const node = element('span', `beginner-japanese${className ? ` ${className}` : ''}`, text);
+      node.lang = 'ja';
+      if (spoken) node.dataset.spoken = spoken;
+      return node;
+    };
+
+    const createSentenceCard = (analysis) => {
+      const card = element('article', 'sentence-analysis-card');
+      const heading = element('h3', 'sentence-analysis-title');
+      heading.append(sentenceJapaneseSpan(analysis.match, analysis.spoken, 'sentence-analysis-japanese'));
+      card.append(heading);
+
+      const translation = element('p', 'sentence-analysis-translation', analysis.translation);
+      translation.dataset.noSpeech = 'true';
+      card.append(translation);
+
+      const meta = element('div', 'sentence-analysis-meta');
+      [
+        ['述语', analysis.predicate],
+        ['时态／极性', analysis.form]
+      ].forEach(([label, value]) => {
+        if (!value) return;
+        const item = element('span', 'sentence-analysis-meta-item');
+        item.dataset.noSpeech = 'true';
+        item.append(element('strong', '', `${label}：`), document.createTextNode(value));
+        meta.append(item);
+      });
+      card.append(meta);
+
+      const tokenGrid = element('div', 'sentence-token-grid');
+      (analysis.tokens || []).forEach((token) => {
+        const tokenCard = element('div', 'sentence-token-card');
+        const tokenHeader = element('div', 'sentence-token-header');
+        const kind = element('span', 'sentence-token-kind', token.kind);
+        kind.dataset.noSpeech = 'true';
+        tokenHeader.append(sentenceJapaneseSpan(token.text, token.spoken, 'sentence-token-text'), kind);
+        const role = element('p', 'sentence-token-role', token.role);
+        role.dataset.noSpeech = 'true';
+        tokenCard.append(tokenHeader, role);
+        tokenGrid.append(tokenCard);
+      });
+      card.append(tokenGrid);
+
+      if (analysis.note) {
+        const note = element('p', 'sentence-analysis-note', analysis.note);
+        note.dataset.noSpeech = 'true';
+        card.append(note);
+      }
+      return card;
+    };
+
+    const createSentenceBreakdown = (analyses) => {
+      const details = element('details', 'sentence-breakdown');
+      details.dataset.sentenceCount = String(analyses.length);
+
+      const summary = element('summary', 'sentence-breakdown-summary');
+      summary.append(
+        element('span', 'sentence-breakdown-kicker', '逐句拆解'),
+        element('span', 'sentence-breakdown-summary-text', `${analyses.length} 句：查看名词、助词、动词与时态`)
+      );
+      details.append(summary);
+
+      const body = element('div', 'sentence-breakdown-body');
+      analyses.forEach((analysis) => body.append(createSentenceCard(analysis)));
+      details.append(body);
+      return details;
+    };
+
+    const installSentenceAnalyses = () => {
+      if (!sentenceAnalyses.length) return;
+      const ordered = sentenceAnalyses
+        .filter((analysis) => analysis?.match)
+        .sort((a, b) => b.match.length - a.match.length);
+
+      book.querySelectorAll('pre code').forEach((code) => {
+        const pre = code.closest('pre');
+        if (!pre || pre.nextElementSibling?.classList.contains('sentence-breakdown')) return;
+        const found = [];
+        const seen = new Set();
+        code.textContent.replace(/\r/g, '').split('\n').forEach((line) => {
+          const visible = line.trim();
+          if (!visible) return;
+          const analysis = ordered.find((candidate) => visible.startsWith(candidate.match));
+          if (!analysis || seen.has(analysis.match)) return;
+          seen.add(analysis.match);
+          found.push(analysis);
+        });
+        if (found.length) pre.after(createSentenceBreakdown(found));
+      });
     };
 
     const createChapterNote = (chapterId, chapter) => {
@@ -363,7 +456,7 @@
       return !parent.closest([
         'h1', 'h2', 'h3', 'h4', 'h5', 'h6', 'a', 'button', 'code', 'pre', 'script', 'style',
         'textarea', 'select', 'option', 'kbd', 'samp', 'svg', 'math', 'dialog', '[data-no-glossary]',
-        '.beginner-note', '.beginner-roadmap', '.glossary-dialog', '.term-trigger'
+        '.beginner-note', '.beginner-roadmap', '.sentence-breakdown', '.glossary-dialog', '.term-trigger'
       ].join(','));
     };
 
@@ -557,6 +650,7 @@
       return { dialog, close, content, search, selectTerm, get activeTerm() { return activeTerm; } };
     };
 
+    installSentenceAnalyses();
     installGlossaryTriggers();
     installChapterNotes();
     installSectionNotes();

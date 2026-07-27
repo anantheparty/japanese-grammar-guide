@@ -7,12 +7,22 @@ const app = read('app.js');
 const styles = read('styles.css');
 const dataSource = read('beginner-data.js');
 const ttsSource = read('tts-rules.js');
+const sentenceDataFiles = [
+  'sentence-data.js',
+  ...fs.readdirSync(new URL('..', import.meta.url))
+    .filter((name) => /^sentence-data-.+\.js$/u.test(name))
+    .sort()
+];
 const sandbox = { window: {} };
 
 vm.runInNewContext(dataSource, sandbox, { filename: 'beginner-data.js' });
 vm.runInNewContext(ttsSource, sandbox, { filename: 'tts-rules.js' });
+for (const file of sentenceDataFiles) {
+  vm.runInNewContext(read(file), sandbox, { filename: file });
+}
 const guide = sandbox.window.__BEGINNER_GUIDE__;
 const tts = sandbox.window.__JAPANESE_TTS__;
+const sentenceAnalyses = sandbox.window.__SENTENCE_ANALYSES__;
 
 const assert = (condition, message) => {
   if (!condition) throw new Error(message);
@@ -20,6 +30,13 @@ const assert = (condition, message) => {
 const hasTarget = (href) => typeof href === 'string'
   && href.startsWith('#')
   && html.includes(`id="${href.slice(1)}"`);
+const decodeCode = (source) => source
+  .replace(/<[^>]+>/g, '')
+  .replace(/&gt;/g, '>')
+  .replace(/&lt;/g, '<')
+  .replace(/&amp;/g, '&');
+const codeBlocks = [...html.matchAll(/<pre><code[^>]*>([\s\S]*?)<\/code><\/pre>/g)];
+const codeLines = codeBlocks.flatMap((block) => decodeCode(block[1]).replace(/\r/g, '').split('\n'));
 
 assert(guide && typeof guide === 'object', 'beginner guide data is missing');
 assert(tts && typeof tts === 'object', 'TTS rules are missing');
@@ -27,6 +44,7 @@ assert(Object.keys(guide.chapters || {}).length === 30, 'expected 30 chapter not
 assert(Object.keys(guide.sections || {}).length >= 1, 'expected at least one section note');
 assert(Object.keys(guide.glossary || {}).length >= 40, 'expected at least 40 glossary entries');
 assert(Array.isArray(guide.roadmap) && guide.roadmap.length === 8, 'expected 8 roadmap cards');
+assert(Array.isArray(sentenceAnalyses) && sentenceAnalyses.length >= 90, 'expected broad sentence breakdown coverage');
 assert(!guide.sections['11-4-词汇他动词与使役不同'], '11.4 should be explained in the main text, not duplicated in a section note');
 assert(html.includes('起きる → 起きさせる → 起きさせた'), '11.4 needs the causative formation chain');
 
@@ -80,12 +98,73 @@ for (const card of guide.roadmap) {
   for (const link of card.links || []) assert(hasTarget(link.href), `missing related target: ${link.href}`);
 }
 
+const sentenceMatches = new Set();
+for (const analysis of sentenceAnalyses) {
+  assert(
+    analysis.match
+      && analysis.spoken
+      && analysis.translation
+      && analysis.predicate
+      && analysis.form
+      && analysis.tokens?.length,
+    `incomplete sentence analysis: ${analysis.match || '(unknown)'}`
+  );
+  assert(!sentenceMatches.has(analysis.match), `duplicate sentence analysis: ${analysis.match}`);
+  sentenceMatches.add(analysis.match);
+  assert(
+    codeLines.some((line) => line.trim().startsWith(analysis.match)),
+    `sentence analysis does not match the start of a code line: ${analysis.match}`
+  );
+  assert(tts.normalizeSpoken(analysis.spoken), `empty sentence speech: ${analysis.match}`);
+  assert(!tts.forbiddenSpokenPattern.test(analysis.spoken), `invalid sentence speech: ${analysis.spoken}`);
+  for (const token of analysis.tokens) {
+    assert(token.text && token.spoken && token.kind && token.role, `incomplete token in: ${analysis.match}`);
+    assert(tts.normalizeSpoken(token.spoken), `empty token speech in: ${analysis.match}`);
+    assert(!tts.forbiddenSpokenPattern.test(token.spoken), `invalid token speech: ${token.spoken}`);
+    const particleReading = { は: 'わ', へ: 'え', を: 'お' }[token.text];
+    assert(!particleReading || token.spoken === particleReading, `incorrect isolated particle reading in: ${analysis.match}`);
+  }
+}
+
+for (const required of [
+  '太郎も来た。',
+  '太郎だけ来た。',
+  '太郎しか来なかった。',
+  '太郎さえ来た。',
+  '太郎こそ適任だ。',
+  '花子が来た。太郎も来た。',
+  '三時間も待った。',
+  '誰も知っている。',
+  '誰も知らない。',
+  'どこにも行かない。',
+  '水だけ飲んだ。',
+  '水しか飲まなかった。',
+  '水だけは飲んだ。',
+  '名前さえ書けない。',
+  '先生まで笑った。',
+  '今度こそ成功する。',
+  '学生にだけ話した。',
+  '学生だけに話した。',
+  '学生には話した。',
+  '学生にしか話さなかった。',
+  '本ばかり読んでいる。',
+  '三時ばかり。',
+  '食べたばかりだ。',
+  '食べてばかりいる。'
+]) {
+  assert(sentenceMatches.has(required), `missing Chapter 14 sentence analysis: ${required}`);
+}
+
 const dataScript = html.indexOf('<script src="beginner-data.js"></script>');
+const sentenceScripts = sentenceDataFiles.map((file) => html.indexOf(`<script src="${file}"></script>`));
 const uiScript = html.indexOf('<script src="beginner.js"></script>');
 const ttsScript = html.indexOf('<script src="tts-rules.js"></script>');
 const appScript = html.indexOf('<script src="app.js"></script>');
 assert(
-  dataScript !== -1 && dataScript < uiScript && uiScript < ttsScript && ttsScript < appScript,
+  dataScript !== -1
+    && sentenceScripts.every((position) => position > dataScript && position < uiScript)
+    && uiScript < ttsScript
+    && ttsScript < appScript,
   'beginner and TTS scripts must load before app.js'
 );
 assert(!app.includes('.scrollIntoView('), 'directory tracking must not call scrollIntoView');
@@ -148,12 +227,6 @@ assert(tts.inlineSpeechText('昨日') === 'きのう', 'standalone 昨日 needs 
 assert(tts.canSpeakNatural('昨日買った本'), 'unambiguous Japanese prose should remain speakable');
 assert(!tts.canSpeakNatural('把て形和た形看成同一套声音变化'), 'mixed Chinese teaching prose must not be spoken as Japanese');
 
-const decodeCode = (source) => source
-  .replace(/<[^>]+>/g, '')
-  .replace(/&gt;/g, '>')
-  .replace(/&lt;/g, '<')
-  .replace(/&amp;/g, '&');
-const codeBlocks = [...html.matchAll(/<pre><code[^>]*>([\s\S]*?)<\/code><\/pre>/g)];
 let auditedSpeechParts = 0;
 
 for (const block of codeBlocks) {
@@ -183,4 +256,4 @@ for (const inlineCode of inlineCodes) {
   auditedSpeechParts += 1;
 }
 
-console.log(`Static checks passed: ${Object.keys(guide.chapters).length} chapters, ${Object.keys(guide.sections).length} section notes, ${Object.keys(guide.glossary).length} terms, ${guide.roadmap.length} roadmap cards, ${auditedSpeechParts} speech parts.`);
+console.log(`Static checks passed: ${Object.keys(guide.chapters).length} chapters, ${Object.keys(guide.sections).length} section notes, ${Object.keys(guide.glossary).length} terms, ${guide.roadmap.length} roadmap cards, ${sentenceAnalyses.length} sentence breakdowns, ${auditedSpeechParts} speech parts.`);
