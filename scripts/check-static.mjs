@@ -24,6 +24,7 @@ const hasTarget = (href) => typeof href === 'string'
 assert(guide && typeof guide === 'object', 'beginner guide data is missing');
 assert(tts && typeof tts === 'object', 'TTS rules are missing');
 assert(Object.keys(guide.chapters || {}).length === 30, 'expected 30 chapter notes');
+assert(Object.keys(guide.sections || {}).length >= 1, 'expected at least one section note');
 assert(Object.keys(guide.glossary || {}).length >= 40, 'expected at least 40 glossary entries');
 assert(Array.isArray(guide.roadmap) && guide.roadmap.length === 8, 'expected 8 roadmap cards');
 
@@ -33,6 +34,35 @@ for (let number = 1; number <= 30; number += 1) {
   assert(chapter, `missing ${id}`);
   assert(html.includes(`id="${id}"`), `missing document target ${id}`);
   assert(chapter.goal && chapter.remember && chapter.steps?.length && chapter.examples?.length, `incomplete ${id}`);
+}
+
+for (const [id, section] of Object.entries(guide.sections)) {
+  assert(html.includes(`id="${id}"`), `missing section-note target ${id}`);
+  assert(
+    section.title
+      && section.intro
+      && section.concepts?.length
+      && section.stackedExamples?.length
+      && section.replacementExamples?.length
+      && section.steps?.length
+      && section.remember,
+    `incomplete section note: ${id}`
+  );
+  for (const example of [...section.stackedExamples, ...section.replacementExamples]) {
+    assert(
+      example.before?.japanese
+        && example.before?.spoken
+        && example.after?.japanese
+        && example.after?.spoken
+        && example.relation
+        && example.effect,
+      `incomplete breakdown example: ${id}`
+    );
+    for (const authored of [example.before.spoken, example.after.spoken]) {
+      assert(tts.normalizeSpoken(authored), `empty authored speech: ${id}`);
+      assert(!tts.forbiddenSpokenPattern.test(authored), `invalid authored speech: ${authored}`);
+    }
+  }
 }
 
 for (const [term, entry] of Object.entries(guide.glossary)) {
@@ -146,4 +176,4 @@ for (const inlineCode of inlineCodes) {
   auditedSpeechParts += 1;
 }
 
-console.log(`Static checks passed: ${Object.keys(guide.chapters).length} chapters, ${Object.keys(guide.glossary).length} terms, ${guide.roadmap.length} roadmap cards, ${auditedSpeechParts} speech parts.`);
+console.log(`Static checks passed: ${Object.keys(guide.chapters).length} chapters, ${Object.keys(guide.sections).length} section notes, ${Object.keys(guide.glossary).length} terms, ${guide.roadmap.length} roadmap cards, ${auditedSpeechParts} speech parts.`);

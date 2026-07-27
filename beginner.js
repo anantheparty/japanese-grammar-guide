@@ -7,6 +7,7 @@
     if (!guide || !book) return;
 
     const chapters = guide.chapters && typeof guide.chapters === 'object' ? guide.chapters : {};
+    const sectionNotes = guide.sections && typeof guide.sections === 'object' ? guide.sections : {};
     const glossary = guide.glossary && typeof guide.glossary === 'object' ? guide.glossary : {};
     const roadmap = Array.isArray(guide.roadmap) ? guide.roadmap : [];
     const beginnerToggle = document.getElementById('beginnerToggle');
@@ -106,6 +107,13 @@
       parent.append(row);
     };
 
+    const japaneseSpan = (example) => {
+      const node = element('span', 'beginner-japanese', example?.japanese || '');
+      node.lang = 'ja';
+      if (example?.spoken) node.dataset.spoken = example.spoken;
+      return node;
+    };
+
     const createChapterNote = (chapterId, chapter) => {
       const details = element('details', 'beginner-note');
       details.dataset.chapter = chapterId;
@@ -151,6 +159,119 @@
         const heading = document.getElementById(chapterId);
         if (!heading || !chapter || heading.nextElementSibling?.matches(`.beginner-note[data-chapter="${chapterId}"]`)) return;
         heading.insertAdjacentElement('afterend', createChapterNote(chapterId, chapter));
+      });
+    };
+
+    const appendBreakdown = (parent, example) => {
+      const card = element('article', 'beginner-breakdown-card');
+      const comparison = element('p', 'beginner-comparison-line');
+      const arrow = element('span', 'beginner-comparison-arrow', '→');
+      arrow.dataset.noSpeech = 'true';
+      comparison.append(japaneseSpan(example.before), arrow, japaneseSpan(example.after));
+      card.append(comparison);
+      [
+        ['不变的关系：', example.relation],
+        ['新增的信息：', example.effect]
+      ].forEach(([label, value]) => {
+        const detail = element('p', 'beginner-breakdown-detail');
+        const detailLabel = element('strong', '', label);
+        detailLabel.dataset.noSpeech = 'true';
+        detail.append(detailLabel);
+        appendMixedPoint(detail, value, `${example.before?.japanese || ''} ${example.after?.japanese || ''}`);
+        card.append(detail);
+      });
+      parent.append(card);
+    };
+
+    const createSectionNote = (sectionId, note) => {
+      const details = element('details', 'beginner-note beginner-section-note');
+      details.dataset.section = sectionId;
+      details.open = true;
+
+      const summary = element('summary', 'beginner-note-summary');
+      summary.append(
+        element('span', 'beginner-note-kicker', '初心者详解'),
+        element('span', 'beginner-note-summary-text', note.title || '逐步拆开这一节')
+      );
+      details.append(summary);
+
+      const body = element('div', 'beginner-note-body beginner-section-body');
+      const intro = element('p', 'beginner-section-intro', note.intro);
+      intro.dataset.noSpeech = 'true';
+      body.append(intro);
+
+      if (Array.isArray(note.concepts) && note.concepts.length) {
+        const grid = element('div', 'beginner-concept-grid');
+        note.concepts.forEach((concept) => {
+          const card = element('article', 'beginner-concept-card');
+          card.dataset.noSpeech = 'true';
+          card.append(
+            element('h3', 'beginner-concept-title', concept.label),
+            element('p', 'beginner-concept-text', concept.text)
+          );
+          grid.append(card);
+        });
+        body.append(grid);
+      }
+
+      if (Array.isArray(note.stackedExamples) && note.stackedExamples.length) {
+        const section = element('section', 'beginner-breakdown-section');
+        section.append(element('h2', 'beginner-subtitle', '一、格助词保留，は／も接在后面'));
+        const explanation = element('p', 'beginner-section-lead', '从左到右比较：前一句只表达基础关系，后一句在这个关系上再增加对比或“也”。');
+        explanation.dataset.noSpeech = 'true';
+        const list = element('div', 'beginner-breakdown-list');
+        note.stackedExamples.forEach((example) => appendBreakdown(list, example));
+        section.append(explanation, list);
+        body.append(section);
+      }
+
+      if (Array.isArray(note.replacementExamples) && note.replacementExamples.length) {
+        const section = element('section', 'beginner-breakdown-section');
+        section.append(element('h2', 'beginner-subtitle', '二、が／を不同时保留'));
+        const explanation = element('p', 'beginner-section-lead', note.replacementIntro);
+        explanation.dataset.noSpeech = 'true';
+        const list = element('div', 'beginner-breakdown-list');
+        note.replacementExamples.forEach((example) => appendBreakdown(list, example));
+        section.append(explanation, list);
+        body.append(section);
+      }
+
+      appendLabelledText(body, '“还原”是什么意思：', note.analysisNote, 'beginner-analysis-note');
+
+      if (Array.isArray(note.steps) && note.steps.length) {
+        const section = element('section', 'beginner-steps');
+        section.append(element('h2', 'beginner-subtitle', '遇到新句子时这样判断'));
+        const list = element('ol', 'beginner-step-list');
+        note.steps.forEach((step) => {
+          const item = element('li', '', step);
+          item.dataset.noSpeech = 'true';
+          list.append(item);
+        });
+        section.append(list);
+        body.append(section);
+      }
+
+      appendLabelledText(body, '先记住：', note.remember, 'beginner-remember');
+      details.append(body);
+      return details;
+    };
+
+    const installSectionNotes = () => {
+      Object.entries(sectionNotes).forEach(([sectionId, note]) => {
+        const heading = document.getElementById(sectionId);
+        if (!heading || !note || book.querySelector(`.beginner-note[data-section="${sectionId}"]`)) return;
+
+        let sibling = heading.nextElementSibling;
+        let callout = null;
+        while (sibling && !sibling.matches('h1, h2')) {
+          if (!callout && sibling.matches('blockquote.callout')) callout = sibling;
+          sibling = sibling.nextElementSibling;
+        }
+
+        const sectionNote = createSectionNote(sectionId, note);
+        if (callout) callout.before(sectionNote);
+        else if (sibling) sibling.before(sectionNote);
+        else book.append(sectionNote);
       });
     };
 
@@ -416,6 +537,7 @@
 
     installGlossaryTriggers();
     installChapterNotes();
+    installSectionNotes();
     installRoadmap();
     const glossaryUi = buildGlossary();
     const { dialog, close, search, selectTerm } = glossaryUi;
