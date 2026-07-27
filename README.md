@@ -42,6 +42,7 @@ node scripts/check-static.mjs
 - `tts-rules.js`：高风险形式的显式读音、代码例句分段与安全朗读规则
 - `beginner-data.js`、`beginner.js`：初心者解读内容与渐进式解释界面
 - `sentence-data*.js`：例句的逐句拆解数据，包括词类、助词作用、述语形态与专用朗读稿
+- `foundation-data*.js`：各节在比较与分析之前使用的基础定义、结构、例句与记忆点
 - `book.md`：合并后的完整书稿
 - `manuscript/`：按主题拆分的 8 份可编辑源稿
 

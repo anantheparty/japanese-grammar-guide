@@ -4,6 +4,7 @@ import vm from 'node:vm';
 const read = (path) => fs.readFileSync(new URL(`../${path}`, import.meta.url), 'utf8');
 const html = read('index.html');
 const app = read('app.js');
+const beginnerUi = read('beginner.js');
 const styles = read('styles.css');
 const dataSource = read('beginner-data.js');
 const ttsSource = read('tts-rules.js');
@@ -13,6 +14,9 @@ const sentenceDataFiles = [
     .filter((name) => /^sentence-data-.+\.js$/u.test(name))
     .sort()
 ];
+const foundationDataFiles = fs.readdirSync(new URL('..', import.meta.url))
+  .filter((name) => /^foundation-data-.+\.js$/u.test(name))
+  .sort();
 const sandbox = { window: {} };
 
 vm.runInNewContext(dataSource, sandbox, { filename: 'beginner-data.js' });
@@ -20,9 +24,13 @@ vm.runInNewContext(ttsSource, sandbox, { filename: 'tts-rules.js' });
 for (const file of sentenceDataFiles) {
   vm.runInNewContext(read(file), sandbox, { filename: file });
 }
+for (const file of foundationDataFiles) {
+  vm.runInNewContext(read(file), sandbox, { filename: file });
+}
 const guide = sandbox.window.__BEGINNER_GUIDE__;
 const tts = sandbox.window.__JAPANESE_TTS__;
 const sentenceAnalyses = sandbox.window.__SENTENCE_ANALYSES__;
+const foundationGuides = sandbox.window.__FOUNDATION_GUIDES__;
 
 const assert = (condition, message) => {
   if (!condition) throw new Error(message);
@@ -45,8 +53,12 @@ assert(Object.keys(guide.sections || {}).length >= 1, 'expected at least one sec
 assert(Object.keys(guide.glossary || {}).length >= 40, 'expected at least 40 glossary entries');
 assert(Array.isArray(guide.roadmap) && guide.roadmap.length === 8, 'expected 8 roadmap cards');
 assert(Array.isArray(sentenceAnalyses) && sentenceAnalyses.length >= 90, 'expected broad sentence breakdown coverage');
+assert(Array.isArray(foundationGuides) && foundationGuides.length >= 170, 'expected broad section foundation coverage');
 assert(!guide.sections['11-4-词汇他动词与使役不同'], '11.4 should be explained in the main text, not duplicated in a section note');
+assert(guide.sections['10-9-格助词的替换与叠加'], 'the particle stacking note must follow the renumbered section');
+assert(!guide.sections['10-8-格助词与取り立て助词的叠加'], 'the obsolete particle stacking target must be removed');
 assert(html.includes('起きる → 起きさせる → 起きさせた'), '11.4 needs the causative formation chain');
+assert(html.includes('id="10-1-助词先怎么读"'), 'Chapter 10 needs a beginner particle foundation');
 
 for (let number = 1; number <= 30; number += 1) {
   const id = `chapter-${String(number).padStart(2, '0')}`;
@@ -155,14 +167,43 @@ for (const required of [
   assert(sentenceMatches.has(required), `missing Chapter 14 sentence analysis: ${required}`);
 }
 
+const foundationTargets = new Set();
+for (const entry of foundationGuides) {
+  assert(
+    entry.target
+      && entry.plain
+      && entry.pattern
+      && entry.example?.japanese
+      && entry.example?.spoken
+      && entry.example?.translation
+      && entry.example?.breakdown
+      && entry.remember,
+    `incomplete foundation guide: ${entry.target || '(unknown)'}`
+  );
+  assert(!foundationTargets.has(entry.target), `duplicate foundation guide: ${entry.target}`);
+  foundationTargets.add(entry.target);
+  assert(html.includes(`id="${entry.target}"`), `missing foundation target: ${entry.target}`);
+  assert(tts.normalizeSpoken(entry.example.spoken), `empty foundation speech: ${entry.target}`);
+  assert(!tts.forbiddenSpokenPattern.test(entry.example.spoken), `invalid foundation speech: ${entry.example.spoken}`);
+}
+
+const requiredFoundationTargets = [...html.matchAll(/<h2 id="([^"]+)"/g)]
+  .map((match) => match[1])
+  .filter((id) => /^\d+-\d+-|^[abc]-\d+-/u.test(id));
+for (const target of requiredFoundationTargets) {
+  assert(foundationTargets.has(target), `missing section foundation guide: ${target}`);
+}
+
 const dataScript = html.indexOf('<script src="beginner-data.js"></script>');
 const sentenceScripts = sentenceDataFiles.map((file) => html.indexOf(`<script src="${file}"></script>`));
+const foundationScripts = foundationDataFiles.map((file) => html.indexOf(`<script src="${file}"></script>`));
 const uiScript = html.indexOf('<script src="beginner.js"></script>');
 const ttsScript = html.indexOf('<script src="tts-rules.js"></script>');
 const appScript = html.indexOf('<script src="app.js"></script>');
 assert(
   dataScript !== -1
     && sentenceScripts.every((position) => position > dataScript && position < uiScript)
+    && foundationScripts.every((position) => position > dataScript && position < uiScript)
     && uiScript < ttsScript
     && ttsScript < appScript,
   'beginner and TTS scripts must load before app.js'
@@ -170,7 +211,11 @@ assert(
 assert(!app.includes('.scrollIntoView('), 'directory tracking must not call scrollIntoView');
 assert(/\[hidden\]\s*\{\s*display:\s*none\s*!important;\s*\}/.test(styles), 'hidden elements need an author-level rule');
 assert(app.includes('ttsRules?.codeLineSpeechParts(line)'), 'app.js must use semantic code-line speech plans');
+assert(app.includes('const primaryHeadings ='), 'directory tracking must use chapter ranges');
+assert(app.includes('const indexById ='), 'search must refresh generated entries from the live document');
 assert(app.includes("rootElement.matches('[data-spoken]')"), 'authored speech must support the event root itself');
+assert(beginnerUi.includes('installFoundationGuides();'), 'foundation guides must be installed before the learning UI starts');
+assert(styles.includes('.beginner-enabled .foundation-guide'), 'foundation guides need beginner-mode styling');
 assert(!html.includes('原文保持不变。下面只补一层白话入口'), 'implementation copy must not appear in the learning UI');
 assert(html.includes('<span data-no-speech="true">“可能形前只能用が”</span>'), 'mixed Chinese quote needs an explicit no-speech boundary');
 assert(html.includes('<span data-no-speech="true">“て形用法”</span>'), 'mixed Chinese terminology needs an explicit no-speech boundary');
@@ -256,4 +301,4 @@ for (const inlineCode of inlineCodes) {
   auditedSpeechParts += 1;
 }
 
-console.log(`Static checks passed: ${Object.keys(guide.chapters).length} chapters, ${Object.keys(guide.sections).length} section notes, ${Object.keys(guide.glossary).length} terms, ${guide.roadmap.length} roadmap cards, ${sentenceAnalyses.length} sentence breakdowns, ${auditedSpeechParts} speech parts.`);
+console.log(`Static checks passed: ${Object.keys(guide.chapters).length} chapters, ${Object.keys(guide.sections).length} section notes, ${Object.keys(guide.glossary).length} terms, ${guide.roadmap.length} roadmap cards, ${sentenceAnalyses.length} sentence breakdowns, ${foundationGuides.length} foundation guides, ${auditedSpeechParts} speech parts.`);

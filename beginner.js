@@ -9,6 +9,7 @@
     const chapters = guide.chapters && typeof guide.chapters === 'object' ? guide.chapters : {};
     const sectionNotes = guide.sections && typeof guide.sections === 'object' ? guide.sections : {};
     const sentenceAnalyses = Array.isArray(window.__SENTENCE_ANALYSES__) ? window.__SENTENCE_ANALYSES__ : [];
+    const foundationGuides = Array.isArray(window.__FOUNDATION_GUIDES__) ? window.__FOUNDATION_GUIDES__ : [];
     const glossary = guide.glossary && typeof guide.glossary === 'object' ? guide.glossary : {};
     const roadmap = Array.isArray(guide.roadmap) ? guide.roadmap : [];
     const beginnerToggle = document.getElementById('beginnerToggle');
@@ -206,6 +207,55 @@
           found.push(analysis);
         });
         if (found.length) pre.after(createSentenceBreakdown(found));
+      });
+    };
+
+    const createFoundationGuide = (entry) => {
+      const details = element('details', 'foundation-guide');
+      details.open = true;
+      details.dataset.foundationTarget = entry.target;
+
+      const summary = element('summary', 'foundation-guide-summary');
+      summary.append(
+        element('span', 'foundation-guide-kicker', '基础说明'),
+        element('span', 'foundation-guide-summary-text', '先弄懂这是什么、怎么构成')
+      );
+      details.append(summary);
+
+      const body = element('div', 'foundation-guide-body');
+      appendLabelledText(body, '这是什么：', entry.plain, 'foundation-guide-plain');
+      appendLabelledText(body, '基本结构：', entry.pattern, 'foundation-guide-pattern');
+
+      if (entry.example?.japanese) {
+        const example = element('div', 'foundation-guide-example');
+        const exampleLine = element('p', 'foundation-guide-example-line');
+        exampleLine.append(sentenceJapaneseSpan(
+          entry.example.japanese,
+          entry.example.spoken,
+          'foundation-guide-japanese'
+        ));
+        if (entry.example.translation) {
+          const translation = element('span', 'foundation-guide-translation', `　${entry.example.translation}`);
+          translation.dataset.noSpeech = 'true';
+          exampleLine.append(translation);
+        }
+        example.append(exampleLine);
+        appendLabelledText(example, '拆开看：', entry.example.breakdown, 'foundation-guide-breakdown');
+        body.append(example);
+      }
+
+      appendLabelledText(body, '先记住：', entry.remember, 'foundation-guide-remember');
+      details.append(body);
+      return details;
+    };
+
+    const installFoundationGuides = () => {
+      foundationGuides.forEach((entry) => {
+        if (!entry?.target) return;
+        const heading = document.getElementById(entry.target);
+        if (!heading || !book.contains(heading)) return;
+        if (heading.nextElementSibling?.classList.contains('foundation-guide')) return;
+        heading.after(createFoundationGuide(entry));
       });
     };
 
@@ -456,7 +506,8 @@
       return !parent.closest([
         'h1', 'h2', 'h3', 'h4', 'h5', 'h6', 'a', 'button', 'code', 'pre', 'script', 'style',
         'textarea', 'select', 'option', 'kbd', 'samp', 'svg', 'math', 'dialog', '[data-no-glossary]',
-        '.beginner-note', '.beginner-roadmap', '.sentence-breakdown', '.glossary-dialog', '.term-trigger'
+        '.beginner-note', '.beginner-roadmap', '.sentence-breakdown', '.foundation-guide',
+        '.glossary-dialog', '.term-trigger'
       ].join(','));
     };
 
@@ -651,6 +702,7 @@
     };
 
     installSentenceAnalyses();
+    installFoundationGuides();
     installGlossaryTriggers();
     installChapterNotes();
     installSectionNotes();

@@ -18,7 +18,23 @@
   const bookContent = document.querySelector('.book-content');
   const glossaryDialog = document.getElementById('glossaryDialog');
   const speechRoots = [bookContent, glossaryDialog].filter(Boolean);
-  const index = Array.isArray(window.__GRAMMAR_SEARCH__) ? window.__GRAMMAR_SEARCH__ : [];
+  const staticIndex = Array.isArray(window.__GRAMMAR_SEARCH__) ? window.__GRAMMAR_SEARCH__ : [];
+  const indexById = new Map(staticIndex.map((item) => [String(item.id), item]));
+  bookContent?.querySelectorAll('h1[id], h2[id]').forEach((heading) => {
+    const text = [];
+    let node = heading.nextElementSibling;
+    while (node && !node.matches('h1, h2')) {
+      text.push(node.textContent);
+      node = node.nextElementSibling;
+    }
+    indexById.set(heading.id, {
+      id: heading.id,
+      title: heading.textContent.replace(/#$/, '').trim(),
+      level: Number(heading.tagName.slice(1)),
+      text: text.join(' ').replace(/\s+/g, ' ').trim()
+    });
+  });
+  const index = [...indexById.values()];
   const ttsRules = window.__JAPANESE_TTS__;
   let toastTimer;
 
@@ -376,12 +392,45 @@
   toTop.addEventListener('click', () => scrollTo({ top: 0, behavior: 'smooth' }));
 
   const navLinks = [...document.querySelectorAll('.toc-link, .toc-part[href], .toc-home')];
+  const chapter10Link = navLinks.find((link) => link.getAttribute('href') === '#chapter-10');
+  const chapter10Label = [...(chapter10Link?.childNodes || [])]
+    .find((node) => node.nodeType === Node.TEXT_NODE);
+  if (chapter10Link && chapter10Label) {
+    chapter10Label.nodeValue = '第10章　助词基础与格助词';
+    chapter10Link.dataset.searchTitle = '第10章　助词基础与格助词';
+  }
   const linkById = new Map(navLinks.map((link) => [link.getAttribute('href').slice(1), link]));
   const headings = [...document.querySelectorAll('.book-content h1[id], .book-content h2[id]')];
-  const setActive = (id, title) => {
-    navLinks.forEach((link) => link.classList.remove('is-active'));
-    const link = linkById.get(id);
-    if (link) {
+  const primaryHeadings = [...document.querySelectorAll('.book-content h1[id]')]
+    .filter((heading) => linkById.has(heading.id));
+  const partHeadings = [...document.querySelectorAll('.book-content h2[id^="part-"]')]
+    .filter((heading) => linkById.has(heading.id));
+  let activeNavId = '';
+
+  const headingTitle = (heading) => heading.textContent.replace(/#$/, '').trim();
+  const lastHeadingBefore = (candidates, marker) => {
+    if (!candidates.length) return null;
+    let current = candidates[0];
+    let low = 0;
+    let high = candidates.length - 1;
+    while (low <= high) {
+      const middle = Math.floor((low + high) / 2);
+      const heading = candidates[middle];
+      if (heading.getBoundingClientRect().top <= marker) {
+        current = heading;
+        low = middle + 1;
+      } else {
+        high = middle - 1;
+      }
+    }
+    return current;
+  };
+  const setActive = (navId, sectionId, title) => {
+    if (navId !== activeNavId) {
+      navLinks.forEach((link) => link.classList.remove('is-active'));
+      activeNavId = navId;
+      const link = linkById.get(navId);
+      if (!link) return;
       link.classList.add('is-active');
       const sidebar = document.getElementById('sidebar');
       const linkRect = link.getBoundingClientRect();
@@ -395,18 +444,47 @@
       }
     }
     currentSection.textContent = title;
-    currentSection.href = `#${id}`;
+    currentSection.href = `#${sectionId}`;
   };
-  const observer = new IntersectionObserver((entries) => {
-    const visible = entries.filter((entry) => entry.isIntersecting)
-      .sort((a, b) => a.boundingClientRect.top - b.boundingClientRect.top);
-    if (visible[0]) {
-      const heading = visible[0].target;
-      const title = heading.textContent.replace(/#$/, '').trim();
-      setActive(heading.id, title);
+
+  const updateActiveSection = () => {
+    const topbar = document.querySelector('.topbar');
+    const marker = (topbar?.getBoundingClientRect().bottom || 0) + 20;
+    const doc = document.documentElement;
+    const atPageEnd = doc.scrollTop + doc.clientHeight >= doc.scrollHeight - 2;
+    const sectionHeading = atPageEnd
+      ? headings.at(-1)
+      : lastHeadingBefore(headings, marker);
+    let navHeading = atPageEnd
+      ? primaryHeadings.at(-1)
+      : lastHeadingBefore(primaryHeadings, marker);
+
+    // Part headings are useful before the first chapter. Between chapters,
+    // however, the preceding chapter owns the full range up to the next h1.
+    if (!navHeading || navHeading.id === 'top') {
+      const partHeading = lastHeadingBefore(partHeadings, marker);
+      if (partHeading?.getBoundingClientRect().top <= marker) navHeading = partHeading;
     }
-  }, { rootMargin: '-18% 0px -72% 0px', threshold: 0 });
-  headings.forEach((heading) => observer.observe(heading));
+    if (!sectionHeading || !navHeading) return;
+    setActive(navHeading.id, sectionHeading.id, headingTitle(sectionHeading));
+  };
+  let activeSectionFrame = 0;
+  const scheduleActiveSectionUpdate = () => {
+    if (activeSectionFrame) return;
+    activeSectionFrame = requestAnimationFrame(() => {
+      activeSectionFrame = 0;
+      updateActiveSection();
+    });
+  };
+  addEventListener('scroll', scheduleActiveSectionUpdate, { passive: true });
+  addEventListener('resize', scheduleActiveSectionUpdate);
+  addEventListener('hashchange', scheduleActiveSectionUpdate);
+  addEventListener('pageshow', scheduleActiveSectionUpdate);
+  document.addEventListener('beginner:content-updated', scheduleActiveSectionUpdate);
+  document.addEventListener('beginner-mode-change', scheduleActiveSectionUpdate);
+  document.addEventListener('toggle', scheduleActiveSectionUpdate, true);
+  document.fonts?.ready.then(scheduleActiveSectionUpdate);
+  updateActiveSection();
 
   document.querySelectorAll('.anchor-copy').forEach((button) => {
     button.addEventListener('click', async () => {
