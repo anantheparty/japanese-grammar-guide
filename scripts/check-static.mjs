@@ -41,9 +41,11 @@ for (const [id, section] of Object.entries(guide.sections)) {
   assert(
     section.title
       && section.intro
+      && section.speechSource
       && section.concepts?.length
       && section.stackedExamples?.length
       && section.replacementExamples?.length
+      && section.analysisNote
       && section.steps?.length
       && section.remember,
     `incomplete section note: ${id}`

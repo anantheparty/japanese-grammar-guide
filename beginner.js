@@ -67,6 +67,8 @@
         }
         const japanesePoint = element('span', 'beginner-japanese-point', match);
         japanesePoint.lang = 'ja';
+        const particleReading = { は: 'わ', へ: 'え', を: 'お' }[match];
+        if (particleReading) japanesePoint.dataset.spoken = particleReading;
         parent.append(japanesePoint);
         cursor += match.length;
         plainStart = cursor;
@@ -162,22 +164,22 @@
       });
     };
 
-    const appendBreakdown = (parent, example) => {
+    const appendBreakdown = (parent, example, speechSource = '') => {
       const card = element('article', 'beginner-breakdown-card');
       const comparison = element('p', 'beginner-comparison-line');
-      const arrow = element('span', 'beginner-comparison-arrow', '→');
+      const arrow = element('span', 'beginner-comparison-arrow', example.separator || '→');
       arrow.dataset.noSpeech = 'true';
       comparison.append(japaneseSpan(example.before), arrow, japaneseSpan(example.after));
       card.append(comparison);
       [
-        ['不变的关系：', example.relation],
-        ['新增的信息：', example.effect]
+        [example.relationLabel || '不变的关系：', example.relation],
+        [example.effectLabel || '新增的信息：', example.effect]
       ].forEach(([label, value]) => {
         const detail = element('p', 'beginner-breakdown-detail');
         const detailLabel = element('strong', '', label);
         detailLabel.dataset.noSpeech = 'true';
         detail.append(detailLabel);
-        appendMixedPoint(detail, value, `${example.before?.japanese || ''} ${example.after?.japanese || ''}`);
+        appendMixedPoint(detail, value, `${example.before?.japanese || ''} ${example.after?.japanese || ''} ${speechSource}`);
         card.append(detail);
       });
       parent.append(card);
@@ -196,19 +198,25 @@
       details.append(summary);
 
       const body = element('div', 'beginner-note-body beginner-section-body');
-      const intro = element('p', 'beginner-section-intro', note.intro);
-      intro.dataset.noSpeech = 'true';
+      const speechSource = [
+        note.speechSource || '',
+        ...(note.concepts || []).map((concept) => concept?.japanese || ''),
+        ...[...(note.stackedExamples || []), ...(note.replacementExamples || [])]
+          .flatMap((example) => [example?.before?.japanese || '', example?.after?.japanese || ''])
+      ].join(' ');
+      const intro = element('p', 'beginner-section-intro');
+      appendMixedPoint(intro, note.intro, speechSource);
       body.append(intro);
 
       if (Array.isArray(note.concepts) && note.concepts.length) {
         const grid = element('div', 'beginner-concept-grid');
         note.concepts.forEach((concept) => {
           const card = element('article', 'beginner-concept-card');
-          card.dataset.noSpeech = 'true';
-          card.append(
-            element('h3', 'beginner-concept-title', concept.label),
-            element('p', 'beginner-concept-text', concept.text)
-          );
+          const conceptTitle = element('h3', 'beginner-concept-title', concept.label);
+          conceptTitle.dataset.noSpeech = 'true';
+          const conceptText = element('p', 'beginner-concept-text');
+          appendMixedPoint(conceptText, concept.text, speechSource);
+          card.append(conceptTitle, conceptText);
           grid.append(card);
         });
         body.append(grid);
@@ -216,42 +224,56 @@
 
       if (Array.isArray(note.stackedExamples) && note.stackedExamples.length) {
         const section = element('section', 'beginner-breakdown-section');
-        section.append(element('h2', 'beginner-subtitle', '一、格助词保留，は／も接在后面'));
-        const explanation = element('p', 'beginner-section-lead', '从左到右比较：前一句只表达基础关系，后一句在这个关系上再增加对比或“也”。');
-        explanation.dataset.noSpeech = 'true';
+        section.append(element('h2', 'beginner-subtitle', note.stackedTitle || '一、格助词保留，は／も接在后面'));
+        const explanation = element('p', 'beginner-section-lead');
+        appendMixedPoint(explanation, note.stackedLead || '从左到右比较：前一句只表达基础关系，后一句在这个关系上再增加对比或“也”。', speechSource);
         const list = element('div', 'beginner-breakdown-list');
-        note.stackedExamples.forEach((example) => appendBreakdown(list, example));
+        note.stackedExamples.forEach((example) => appendBreakdown(list, example, speechSource));
         section.append(explanation, list);
         body.append(section);
       }
 
       if (Array.isArray(note.replacementExamples) && note.replacementExamples.length) {
         const section = element('section', 'beginner-breakdown-section');
-        section.append(element('h2', 'beginner-subtitle', '二、が／を不同时保留'));
-        const explanation = element('p', 'beginner-section-lead', note.replacementIntro);
-        explanation.dataset.noSpeech = 'true';
+        section.append(element('h2', 'beginner-subtitle', note.replacementTitle || '二、が／を不同时保留'));
+        const explanation = element('p', 'beginner-section-lead');
+        appendMixedPoint(explanation, note.replacementIntro, speechSource);
         const list = element('div', 'beginner-breakdown-list');
-        note.replacementExamples.forEach((example) => appendBreakdown(list, example));
+        note.replacementExamples.forEach((example) => appendBreakdown(list, example, speechSource));
         section.append(explanation, list);
         body.append(section);
       }
 
-      appendLabelledText(body, '“还原”是什么意思：', note.analysisNote, 'beginner-analysis-note');
+      if (note.analysisNote) {
+        const analysis = element('p', 'beginner-analysis-note');
+        const analysisLabel = element('strong', '', note.analysisLabel || '“还原”是什么意思：');
+        analysisLabel.dataset.noSpeech = 'true';
+        analysis.append(analysisLabel);
+        appendMixedPoint(analysis, note.analysisNote, speechSource);
+        body.append(analysis);
+      }
 
       if (Array.isArray(note.steps) && note.steps.length) {
         const section = element('section', 'beginner-steps');
-        section.append(element('h2', 'beginner-subtitle', '遇到新句子时这样判断'));
+        section.append(element('h2', 'beginner-subtitle', note.stepsTitle || '遇到新句子时这样判断'));
         const list = element('ol', 'beginner-step-list');
         note.steps.forEach((step) => {
-          const item = element('li', '', step);
-          item.dataset.noSpeech = 'true';
+          const item = element('li');
+          appendMixedPoint(item, step, speechSource);
           list.append(item);
         });
         section.append(list);
         body.append(section);
       }
 
-      appendLabelledText(body, '先记住：', note.remember, 'beginner-remember');
+      if (note.remember) {
+        const remember = element('p', 'beginner-remember');
+        const rememberLabel = element('strong', '', '先记住：');
+        rememberLabel.dataset.noSpeech = 'true';
+        remember.append(rememberLabel);
+        appendMixedPoint(remember, note.remember, speechSource);
+        body.append(remember);
+      }
       details.append(body);
       return details;
     };
