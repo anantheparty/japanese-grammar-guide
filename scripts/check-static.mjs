@@ -27,6 +27,8 @@ assert(Object.keys(guide.chapters || {}).length === 30, 'expected 30 chapter not
 assert(Object.keys(guide.sections || {}).length >= 1, 'expected at least one section note');
 assert(Object.keys(guide.glossary || {}).length >= 40, 'expected at least 40 glossary entries');
 assert(Array.isArray(guide.roadmap) && guide.roadmap.length === 8, 'expected 8 roadmap cards');
+assert(!guide.sections['11-4-词汇他动词与使役不同'], '11.4 should be explained in the main text, not duplicated in a section note');
+assert(html.includes('起きる → 起きさせる → 起きさせた'), '11.4 needs the causative formation chain');
 
 for (let number = 1; number <= 30; number += 1) {
   const id = `chapter-${String(number).padStart(2, '0')}`;
@@ -127,7 +129,10 @@ const speechFixtures = new Map([
   ['[彼は来ない の] だ', ['彼は来ないのだ']],
   ['誰が来た？　太郎が来た。', ['誰が来た？太郎が来た']],
   ['前／後', ['まえ', 'あと']],
-  ['先生に／へ本を送る。', ['せんせいに、ほんをおくる', 'せんせいへ、ほんをおくる']]
+  ['先生に／へ本を送る。', ['せんせいに、ほんをおくる', 'せんせいへ、ほんをおくる']],
+  ['起きる → 起きさせる → 起きさせた', ['起きる', '起きさせる', '起きさせた']],
+  ['子どもが起きる → 母が子どもを起きさせる', ['子どもが起きる', '母が子どもを起きさせる']],
+  ['子どもが本を読む → 母が子どもに本を読ませる', ['子どもが本を読む', '母が子どもに本を読ませる']]
 ]);
 
 for (const [visible, expected] of speechFixtures) {
